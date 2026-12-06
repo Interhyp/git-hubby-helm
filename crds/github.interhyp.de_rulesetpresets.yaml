@@ -266,10 +266,25 @@ spec:
                   - "disabled": Ruleset is not enforced
                   - "active": Ruleset is actively enforced; violations block operations
                   - "evaluate": Ruleset is evaluated but violations only generate warnings
+                  Required unless Extends is set.
                 enum:
                 - disabled
                 - active
                 - evaluate
+                type: string
+              extends:
+                description: |-
+                  Extends names a RulesetPreset in the same namespace this ruleset inherits from. The effective ruleset is the
+                  fully resolved parent with the fields of this ruleset merged on top: scalar and boolean fields override the
+                  parent's value if set, rules are merged recursively, bypassActors, status checks, required reviewers and
+                  workflows are merged by key (a child entry replaces the parent entry with the same key), while conditions,
+                  allowedMergeMethods and pattern rules replace the parent's value completely. Name is never inherited, and
+                  inherited entries cannot be removed. Chains may be at most 5 levels deep.
+                  If the chain cannot be resolved (missing parent, cycle, too deep), this ruleset is neither created, updated
+                  nor deleted on GitHub, and the RulesetsSynced condition is set to False.
+                maxLength: 253
+                minLength: 1
+                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                 type: string
               name:
                 description: Name is the display name of the ruleset shown in the
@@ -280,6 +295,7 @@ spec:
                 type: string
               rules:
                 description: Rules defines the specific rules to enforce in this ruleset.
+                  Required unless Extends is set.
                 properties:
                   branchNamePattern:
                     description: |-
@@ -434,31 +450,27 @@ spec:
                       if the author has access to Copilot code review and their premium requests quota has not reached the limit.
                     properties:
                       reviewDraftPullRequests:
-                        default: true
-                        description: ReviewDraftPullRequests configures Copilot to
-                          automatically review draft pull requests before they are
-                          marked as ready for review.
+                        description: |-
+                          ReviewDraftPullRequests configures Copilot to automatically review draft pull requests before they are marked as ready for review.
+                          Defaults to true if unset.
                         type: boolean
                       reviewOnPush:
-                        default: true
-                        description: ReviewOnPush configures Copilot to automatically
-                          review each new push to the pull request.
+                        description: |-
+                          ReviewOnPush configures Copilot to automatically review each new push to the pull request.
+                          Defaults to true if unset.
                         type: boolean
                     type: object
                   creation:
-                    default: false
                     description: |-
                       Creation prevents the creation of matching refs.
                       When enabled, users cannot create branches or tags matching the ruleset target.
                     type: boolean
                   deletion:
-                    default: false
                     description: |-
                       Deletion prevents deletion of matching refs.
                       When enabled, users cannot delete matching branches or tags.
                     type: boolean
                   nonFastForward:
-                    default: false
                     description: |-
                       NonFastForward prevents non-fast-forward updates.
                       When enabled, only fast-forward pushes are allowed, preventing force pushes.
@@ -482,20 +494,17 @@ spec:
                           type: string
                         type: array
                       dismissStaleReviewsOnPush:
-                        default: false
                         description: |-
                           DismissStaleReviewsOnPush automatically dismisses approved reviews when new commits are pushed.
                           This ensures reviewers see the latest changes before approval.
                         type: boolean
                       requireCodeOwnerReviews:
-                        default: false
                         description: |-
                           RequireCodeOwnerReviews requires approval from code owners before merging.
                           Code owners are defined in a CODEOWNERS file in the repository.
                           See: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
                         type: boolean
                       requireLastPushApproval:
-                        default: false
                         description: |-
                           RequireLastPushApproval requires that the most recent push be approved.
                           This prevents merging if new commits are pushed after the last approval.
@@ -508,7 +517,6 @@ spec:
                         minimum: 1
                         type: integer
                       requiredReviewThreadResolution:
-                        default: false
                         description: |-
                           RequiredReviewThreadResolution requires all review comment threads to be resolved before merging.
                           This ensures all feedback is addressed.
@@ -576,13 +584,11 @@ spec:
                     - allowedMergeMethods
                     type: object
                   requiredLinearHistory:
-                    default: false
                     description: |-
                       RequiredLinearHistory requires branches to have a linear commit history.
                       When enabled, merge commits are not allowed; only rebasing and fast-forward merges are permitted.
                     type: boolean
                   requiredSignatures:
-                    default: false
                     description: |-
                       RequiredSignatures requires commits to be signed with a verified signature.
                       When enabled, only commits signed with GPG, SSH, or S/MIME are allowed.
@@ -636,7 +642,6 @@ spec:
                         minItems: 1
                         type: array
                       strictPolicy:
-                        default: false
                         description: |-
                           StrictPolicy requires branches to be up to date with the base branch before merging.
                           When enabled, branches must include the latest changes from the base branch.
@@ -683,7 +688,6 @@ spec:
                     - pattern
                     type: object
                   update:
-                    default: false
                     description: |-
                       Update prevents updates to matching refs.
                       When enabled, users cannot push commits to matching branches.
@@ -696,7 +700,6 @@ spec:
                       See: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-workflows-to-pass-before-merging
                     properties:
                       doNotEnforceOnCreate:
-                        default: false
                         description: |-
                           DoNotEnforceOnCreate disables enforcement of this rule for newly created refs.
                           When true, the workflow requirement is not enforced on the first push creating the ref.
@@ -742,9 +745,8 @@ spec:
                     type: object
                 type: object
               target:
-                default: branch
                 description: |-
-                  Target defines which ref types this ruleset applies to.
+                  Target defines which ref types this ruleset applies to. Defaults to 'branch' (after resolving Extends).
                   The Target 'repository' is only supported by Organization-level RulesetPresets. Repository-level
                   RulesetPresets with Target 'repository' are filtered out (i.e. are not checked nor applied).
                 enum:
@@ -754,10 +756,13 @@ spec:
                 - repository
                 type: string
             required:
-            - enforcement
             - name
-            - rules
             type: object
+            x-kubernetes-validations:
+            - message: enforcement is required unless extends is set
+              rule: has(self.extends) || has(self.enforcement)
+            - message: rules is required unless extends is set
+              rule: has(self.extends) || has(self.rules)
           status:
             description: status defines the observed state of RulesetPreset
             properties:
@@ -834,6 +839,9 @@ spec:
         required:
         - spec
         type: object
+        x-kubernetes-validations:
+        - message: a RulesetPreset cannot extend itself
+          rule: '!has(self.spec.extends) || self.spec.extends != self.metadata.name'
     served: true
     storage: true
     subresources:
